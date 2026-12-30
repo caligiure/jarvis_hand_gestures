@@ -71,9 +71,8 @@ impl JarvisHud {
     pub fn update(&mut self, snapshot: HudSnapshot) {
         if let Some(prev) = self.last_sent
             && prev.mode == snapshot.mode
-            && prev.paused == snapshot.paused
             && prev.hand_detected == snapshot.hand_detected
-            && (prev.pause_progress - snapshot.pause_progress).abs() < 0.015
+            && (prev.special_progress - snapshot.special_progress).abs() < 0.015
         {
             return;
         }
@@ -190,9 +189,8 @@ fn run_hud_loop(rx: mpsc::Receiver<HudSnapshot>, stop: Arc<AtomicBool>) -> Resul
         closed: false,
         state: HudSnapshot {
             mode: GestureMode::Idle,
-            paused: false,
             hand_detected: false,
-            pause_progress: 0.0,
+            special_progress: 0.0,
         },
         dirty: true,
     };
@@ -244,63 +242,50 @@ fn run_hud_loop(rx: mpsc::Receiver<HudSnapshot>, stop: Arc<AtomicBool>) -> Resul
 }
 
 /// Renders the transparent JARVIS circular HUD:
-/// - Minimal glowing status badge during normal use.
-/// - Expanding circular radial progress ring when holding Open Palm to pause/resume.
+/// - Minimal glowing status reticle during frequent gestures (Move / Drag / Idle).
+/// - Expanding circular radial progress ring when holding a special-function pose (e.g. RightClick).
 fn render_jarvis_ring(pixmap: &mut Pixmap, hud: HudSnapshot) {
     let cx = pixmap.width() as f32 * 0.5;
     let cy = pixmap.height() as f32 * 0.5;
 
-    let accent = if hud.paused {
-        Color::from_rgba8(255, 179, 0, 240) // Amber
-    } else {
-        match hud.mode {
-            GestureMode::Drag => Color::from_rgba8(56, 152, 255, 245),       // Stark Blue
-            GestureMode::Scroll => Color::from_rgba8(0, 230, 150, 240),      // Emerald Cyan
-            GestureMode::RightClick => Color::from_rgba8(255, 92, 168, 245), // Pulse Magenta
-            GestureMode::Move => Color::from_rgba8(0, 229, 255, 240),        // JARVIS Cyan
-            GestureMode::Idle => Color::from_rgba8(0, 229, 255, 140),        // Subtle Cyan
-            GestureMode::Paused => Color::from_rgba8(255, 179, 0, 240),
-        }
+    let accent = match hud.mode {
+        GestureMode::Drag => Color::from_rgba8(56, 152, 255, 245),       // Stark Blue (Left click / drag)
+        GestureMode::RightClick => Color::from_rgba8(255, 92, 168, 245), // Pulse Magenta (Special: Right click)
+        GestureMode::Move => Color::from_rgba8(0, 229, 255, 240),        // JARVIS Cyan (Open palm move)
+        GestureMode::Idle => Color::from_rgba8(0, 229, 255, 130),        // Subtle Cyan
     };
 
-    let progress = hud.pause_progress.clamp(0.0, 1.0);
+    let progress = hud.special_progress.clamp(0.0, 1.0);
     let showing_hold_ring = progress > 0.02;
 
     if !showing_hold_ring {
         // Minimal unobtrusive top-center JARVIS status reticle
-        let r = if hud.paused { 14.0 } else { 11.0 };
-
-        // Subtle dark translucent core
+        let r = 11.0;
         draw_filled_circle(pixmap, cx, cy, r + 4.0, Color::from_rgba8(8, 16, 26, 120));
-
-        // Outer thin tech ring
         draw_circle_stroke(pixmap, cx, cy, r, 2.2, accent);
 
-        // Inner indicator dot / drag core / pause bars
-        if hud.paused {
-            draw_pause_bars(pixmap, cx, cy, 4.5, 9.0, accent);
-        } else if hud.hand_detected {
-            let core_r = if hud.mode == GestureMode::Drag { 5.0 } else { 3.2 };
+        if hud.hand_detected {
+            let core_r = if hud.mode == GestureMode::Drag { 5.2 } else { 3.2 };
             draw_filled_circle(pixmap, cx, cy, core_r, accent);
         }
         return;
     }
 
-    // Full JARVIS circular progress HUD (holding Open Palm)
+    // Full JARVIS circular progress HUD (charging a special-function pose)
     let outer_r = 52.0;
     let arc_r = 41.0;
     let inner_r = 28.0;
 
-    // Target color reflects the state we are transitioning INTO
-    let ring_color = if hud.paused {
-        Color::from_rgba8(0, 229, 255, 250) // Resuming -> Cyan
+    let completed = progress >= 0.99;
+    let ring_color = if completed {
+        Color::from_rgba8(0, 235, 175, 255) // Confirmed flash
     } else {
-        Color::from_rgba8(255, 179, 0, 250) // Pausing -> Amber
+        Color::from_rgba8(255, 92, 168, 250) // Charging Special (Magenta)
     };
-    let glow_color = if hud.paused {
-        Color::from_rgba8(0, 229, 255, 70)
+    let glow_color = if completed {
+        Color::from_rgba8(0, 235, 175, 75)
     } else {
-        Color::from_rgba8(255, 179, 0, 70)
+        Color::from_rgba8(255, 92, 168, 70)
     };
 
     // Dark translucent circular HUD backdrop
@@ -330,15 +315,9 @@ fn render_jarvis_ring(pixmap: &mut Pixmap, hud: HudSnapshot) {
     draw_arc_stroke(pixmap, cx, cy, arc_r, -FRAC_PI_2, progress * TAU, 12.0, glow_color);
     draw_arc_stroke(pixmap, cx, cy, arc_r, -FRAC_PI_2, progress * TAU, 5.5, ring_color);
 
-    // Inner tech ring
+    // Inner tech ring + subtle right-click mouse indicator in the center
     draw_circle_stroke(pixmap, cx, cy, inner_r, 1.4, Color::from_rgba8(255, 255, 255, 75));
-
-    // Center icon: pause bars when pausing, play triangle when resuming
-    if hud.paused {
-        draw_play_triangle(pixmap, cx + 1.5, cy, 11.0, ring_color);
-    } else {
-        draw_pause_bars(pixmap, cx, cy, 7.0, 16.0, ring_color);
-    }
+    draw_right_click_icon(pixmap, cx, cy, ring_color);
 }
 
 fn draw_filled_circle(pixmap: &mut Pixmap, cx: f32, cy: f32, r: f32, color: Color) {
@@ -432,41 +411,47 @@ fn draw_radial_tick(
     pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
 }
 
-fn draw_pause_bars(pixmap: &mut Pixmap, cx: f32, cy: f32, gap: f32, height: f32, color: Color) {
-    let half_h = height * 0.5;
-    let half_g = gap * 0.5;
-    let mut paint = Paint::default();
-    paint.set_color(color);
-    paint.anti_alias = true;
+/// Draws a minimalist mouse silhouette with the right button highlighted.
+fn draw_right_click_icon(pixmap: &mut Pixmap, cx: f32, cy: f32, color: Color) {
+    // Mouse outline (rounded capsule approximated as clean tech octagon)
+    let w = 9.0;
+    let h = 13.0;
+    let mut pb = PathBuilder::new();
+    pb.move_to(cx - w, cy - h + 4.0);
+    pb.line_to(cx - w + 4.0, cy - h);
+    pb.line_to(cx + w - 4.0, cy - h);
+    pb.line_to(cx + w, cy - h + 4.0);
+    pb.line_to(cx + w, cy + h - 4.0);
+    pb.line_to(cx + w - 4.0, cy + h);
+    pb.line_to(cx - w + 4.0, cy + h);
+    pb.line_to(cx - w, cy + h - 4.0);
+    pb.close();
+
+    let mut outline_paint = Paint::default();
+    outline_paint.set_color(Color::from_rgba8(215, 240, 255, 210));
+    outline_paint.anti_alias = true;
     let stroke = Stroke {
-        width: (height * 0.22).max(2.2),
-        line_cap: LineCap::Round,
+        width: 1.8,
         ..Stroke::default()
     };
-
-    for x in [cx - half_g, cx + half_g] {
-        let mut pb = PathBuilder::new();
-        pb.move_to(x, cy - half_h);
-        pb.line_to(x, cy + half_h);
-        if let Some(path) = pb.finish() {
-            pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
-        }
+    if let Some(path) = pb.finish() {
+        pixmap.stroke_path(&path, &outline_paint, &stroke, Transform::identity(), None);
     }
-}
 
-fn draw_play_triangle(pixmap: &mut Pixmap, cx: f32, cy: f32, size: f32, color: Color) {
-    let mut pb = PathBuilder::new();
-    pb.move_to(cx - size * 0.55, cy - size * 0.72);
-    pb.line_to(cx + size * 0.75, cy);
-    pb.line_to(cx - size * 0.55, cy + size * 0.72);
-    pb.close();
-    let Some(path) = pb.finish() else {
-        return;
-    };
-    let mut paint = Paint::default();
-    paint.set_color(color);
-    paint.anti_alias = true;
-    pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+    // Highlighted right mouse button quadrant (top-right)
+    let mut rbtn = PathBuilder::new();
+    rbtn.move_to(cx + 1.0, cy - h + 1.5);
+    rbtn.line_to(cx + w - 3.5, cy - h + 1.5);
+    rbtn.line_to(cx + w - 1.5, cy - h + 4.0);
+    rbtn.line_to(cx + w - 1.5, cy - 1.0);
+    rbtn.line_to(cx + 1.0, cy - 1.0);
+    rbtn.close();
+    if let Some(path) = rbtn.finish() {
+        let mut fill_paint = Paint::default();
+        fill_paint.set_color(color);
+        fill_paint.anti_alias = true;
+        pixmap.fill_path(&path, &fill_paint, FillRule::Winding, Transform::identity(), None);
+    }
 }
 
 impl CompositorHandler for HudApp {

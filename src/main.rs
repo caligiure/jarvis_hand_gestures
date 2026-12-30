@@ -136,8 +136,7 @@ fn main() -> Result<()> {
                 .unwrap_or_else(|| "-".into());
             debug!(
                 mode = ?hud_state.mode,
-                paused = hud_state.paused,
-                hold = format_args!("{:.0}%", hud_state.pause_progress * 100.0),
+                special_hold = format_args!("{:.0}%", hud_state.special_progress * 100.0),
                 score = format_args!("{:.2}", track.best_stage2_score),
                 det = format_args!("{:.2}({})", track.detector_score, track.detector_label),
                 roi = %roi_str,
@@ -146,7 +145,6 @@ fn main() -> Result<()> {
                     f[0] as u8, f[1] as u8, f[2] as u8, f[3] as u8, f[4] as u8
                 ),
                 up = format_args!("[{:.2},{:.2},{:.2},{:.2}]", u[0], u[1], u[2], u[3]),
-                pinch = format_args!("{:.2}", gdbg.pinch_dist),
                 proc_ms = format_args!("{proc_ms:.1}"),
                 e2e_ms = format_args!("{e2e_ms:.1}"),
                 "frame"
@@ -160,7 +158,6 @@ fn main() -> Result<()> {
                 avg_infer_ms = format_args!("{avg_ms:.2}"),
                 detector_reacquires = detector_runs,
                 mode = ?hud_state.mode,
-                paused = hud_state.paused,
                 "telemetry"
             );
             frame_count = 0;

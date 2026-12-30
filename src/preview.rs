@@ -260,17 +260,11 @@ fn draw_overlay(pixmap: &mut Pixmap, frame: &PreviewFrame) {
         }
     }
 
-    let mode_color = if frame.hud.paused {
-        Color::from_rgba8(255, 179, 0, 255)
-    } else {
-        match frame.hud.mode {
-            GestureMode::Move => Color::from_rgba8(0, 229, 255, 255),
-            GestureMode::Drag => Color::from_rgba8(56, 152, 255, 255),
-            GestureMode::Scroll => Color::from_rgba8(0, 230, 150, 255),
-            GestureMode::RightClick => Color::from_rgba8(255, 92, 168, 255),
-            GestureMode::Idle => Color::from_rgba8(140, 160, 180, 200),
-            GestureMode::Paused => Color::from_rgba8(255, 179, 0, 255),
-        }
+    let mode_color = match frame.hud.mode {
+        GestureMode::Move => Color::from_rgba8(0, 229, 255, 255),
+        GestureMode::Drag => Color::from_rgba8(56, 152, 255, 255),
+        GestureMode::RightClick => Color::from_rgba8(255, 92, 168, 255),
+        GestureMode::Idle => Color::from_rgba8(140, 160, 180, 200),
     };
     if let Some(path) = PathBuilder::from_circle(28.0, 27.0, 8.0) {
         let mut paint = Paint::default();
@@ -291,6 +285,34 @@ fn draw_overlay(pixmap: &mut Pixmap, frame: &PreviewFrame) {
             paint.set_color(color);
             paint.anti_alias = true;
             pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+        }
+    }
+
+    // Special-function hold progress bar under the HUD bar when charging
+    let prog = frame.hud.special_progress.clamp(0.0, 1.0);
+    if prog > 0.01 {
+        if let Some(track) = Rect::from_xywh(10.0, 48.0, 170.0, 6.0) {
+            let mut pb = PathBuilder::new();
+            pb.push_rect(track);
+            if let Some(path) = pb.finish() {
+                let mut paint = Paint::default();
+                paint.set_color(Color::from_rgba8(20, 32, 46, 200));
+                pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+            }
+        }
+        if let Some(fill) = Rect::from_xywh(10.0, 48.0, (170.0 * prog).max(2.0), 6.0) {
+            let mut pb = PathBuilder::new();
+            pb.push_rect(fill);
+            if let Some(path) = pb.finish() {
+                let mut paint = Paint::default();
+                let c = if prog >= 0.99 {
+                    Color::from_rgba8(0, 235, 175, 255)
+                } else {
+                    Color::from_rgba8(255, 92, 168, 255)
+                };
+                paint.set_color(c);
+                pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+            }
         }
     }
 }

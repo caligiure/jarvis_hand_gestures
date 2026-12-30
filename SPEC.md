@@ -13,15 +13,17 @@ Specifica funzionale e tecnica per il controllo del cursore, delle finestre e de
 
 ---
 
-## 2. Mappa delle Gesture
+## 2. Mappa delle Gesture (Frequenti vs Speciali)
 
-| # | Gesture | Azione OS | Comportamento e Regole di Stabilità |
-|---|---|---|---|
-| 1 | **1 dito (indice esteso)** | Movimento cursore | Modalità puntamento attiva. Il cursore segue la nocca base dell'indice filtrata (One Euro Filter) mappata sull'area attiva. |
-| 2 | **Pugno chiuso** | Click sinistro premuto + Drag | Alla transizione verso il pugno invia `BTN_LEFT` **down** e lo mantiene premuto finché il pugno resta chiuso. Muovere il pugno sposta il cursore mantenendo il pulsante premuto (drag continuo di finestre/selezione). All'apertura del pugno invia `BTN_LEFT` **up**. Il tracciamento resta ancorato alla nocca per evitare scatti durante la chiusura. |
-| 3 | **Pinch pollice + medio** | Click destro | Unire le punte di pollice e medio (distanza normalizzata sotto soglia di attivazione) genera un singolo click di `BTN_RIGHT` (down + up). Prevede **isteresi** (soglia di rilascio più ampia della soglia di attivazione), **debounce** (~100–150 ms) e **cooldown** per evitare doppi click o attivazioni accidentali in transizione. |
-| 4 | **2 dita (indice + medio estesi) su/giù** | Scroll verticale | Attiva la modalità scroll. Usa uno **scroll relativo** rispetto alla posizione Y registrata all'ingresso nella gesture, con una **deadzone** iniziale attorno al punto di ancoraggio per impedire scorrimenti involontari. Emula lo scorrimento fluido della rotella/touchpad (es. `REL_WHEEL_HI_RES`). |
-| 5 | **Mano aperta (5 dita estese)** | Pausa / Riattivazione (toggle) | Alterna lo stato del sistema tra `ATTIVO` e `IN_PAUSA`. Per prevenire attivazioni involontarie, richiede un **delay di mantenimento (hold)** configurabile (~0.8–1.0 s) durante il quale viene mostrato un **indicatore circolare che si riempie in stile JARVIS**. Al completamento del cerchio lo stato commuta ed entra in cooldown finché la mano non esce dalla posa. |
+Le gesture sono divise in due categorie in base alla frequenza d'uso e alla semplicità di riconoscimento:
+
+* **Funzioni frequenti (pose facili, risposta immediata con solo debounce breve):**
+  * **Mano aperta (4 dita principali estese)** → **Movimento cursore** (`Move`). Il cursore segue la nocca base dell'indice (`5`) filtrata con One Euro Filter e mappata sull'area attiva.
+  * **Pugno chiuso (4 dita principali chiuse)** → **Click sinistro / Drag** (`Drag`). Alla chiusura invia `BTN_LEFT` **down** e lo mantiene premuto finché il pugno resta chiuso (muovendo il pugno trascini finestre/elementi; aprendo la mano invia `BTN_LEFT` **up**). Il tracciamento resta ancorato alla nocca per evitare scatti durante la chiusura.
+* **Funzioni speciali (pose più complesse, richiedono mantenimento / hold delay):**
+  * **Pollice e indice aperti (forma a "L", medio/anulare/mignolo chiusi)** → **Click destro** (`RightClick`). Richiede di **mantenere la posa per quasi un secondo** (`--special-hold-secs`, default `0.85 s`) affinché l'azione si attivi, evitando falsi positivi durante le brevi transizioni tra mano aperta e pugno. Durante il caricamento il cursore resta fermo sul bersaglio e si riempie l'anello circolare stile JARVIS; al 100% emette un singolo `BTN_RIGHT` (down + up) e non ripete finché non si esce dalla posa.
+
+*(Scroll con 2 dita e modalità pausa sono temporaneamente disattivati per testare al meglio queste 3 funzioni base.)*
 
 ---
 
@@ -30,22 +32,22 @@ Specifica funzionale e tecnica per il controllo del cursore, delle finestre e de
 Per garantire un comportamento fluido e privo di sfarfallii tra una posa e l'altra:
 
 1. **Stati principali:**
-   * `PAUSED` — nessuna azione di input inviata al sistema; resta attivo solo il rilevamento della posa *Mano aperta* (con hold-timer) per la riattivazione.
-   * `MOVE` — cursore libero (1 dito).
+   * `MOVE` — cursore libero (mano aperta).
    * `DRAG` — pulsante sinistro tenuto premuto (pugno chiuso).
-   * `SCROLL` — scorrimento verticale attivo (2 dita).
-   * `RIGHT_CLICK` — evento impulsivo (pinch pollice + medio), poi ritorno immediato allo stato precedente.
+   * `RIGHT_CLICK` — funzione speciale in caricamento o appena attivata (pollice + indice aperti mantenuti per ~0.85 s).
+   * `IDLE` — posa intermedia / mano assente (nessun input inviato).
 2. **Transizioni pulite:**
-   * Se il tracking perde la mano durante `DRAG`, il pulsante sinistro viene rilasciato automaticamente dopo un breve grace period (es. 150–200 ms) per evitare che resti "incastrato" premuto.
-   * Ogni cambio di posa richiede stabilità per un minimo di frame consecutivi (debounce) prima di cambiare stato.
-   * Le soglie di apertura/chiusura delle dita e del pinch usano **isteresi** (soglia di ingresso diversa dalla soglia di uscita) e sono **normalizzate rispetto alla dimensione della mano** (es. distanza polso → nocca medio) o calcolate sui **world landmarks 3D**, così funzionano alla stessa maniera sia vicino sia lontano dalla webcam.
+   * Se il tracking perde la mano durante `DRAG`, il pulsante sinistro viene rilasciato automaticamente dopo un breve grace period (`180 ms`) per evitare che resti "incastrato" premuto.
+   * Ogni cambio di posa frequente richiede stabilità per un minimo di frame consecutivi (`--debounce-frames`, default `2`) prima di cambiare stato.
+   * Le funzioni speciali (come il click destro) richiedono un **hold timer continuo** (`--special-hold-secs`, default `0.85 s`) con decadimento rapido quando si esce dalla posa, così le transizioni intermedie non le attivano mai per sbaglio.
+   * L'estensione delle dita usa **isteresi** sui landmark 2D nel crop canonico raddrizzato (normalizzati rispetto alla lunghezza del palmo), garantendo immunità al rumore della profondità monoculare `Z` e alla distanza dalla webcam.
 
 ---
 
 ## 4. Feedback Visivo (HUD stile JARVIS)
 
-* **Indicatore circolare di pausa/ripresa:** quando la mano aperta viene rilevata, appare un anello radiale trasparente (overlay Wayland) che si riempie progressivamente da `0%` a `100%` durante il tempo di hold, con cambio colore/stato a conferma della commutazione (`ATTIVO` ↔ `IN PAUSA`).
-* **Indicatore di stato leggero (opzionale/minimale):** piccolo badge o icona in tray/overlay per riconoscere a colpo d'occhio lo stato corrente (`ATTIVO`, `PAUSA`, `DRAG`, `SCROLL`).
+* **Indicatore circolare funzioni speciali:** quando viene rilevata una posa speciale (es. *Pollice + Indice* per il click destro), appare un anello radiale trasparente (overlay Wayland click-through) che si riempie progressivamente da `0%` a `100%` durante il tempo di hold, con cambio colore a conferma dell'attivazione.
+* **Indicatore di stato leggero:** piccolo reticolo luminoso minimale in alto al centro che cambia colore in base allo stato (`MOVE` ciano, `DRAG` blu, `RIGHT_CLICK` magenta, `IDLE` tenue).
 
 ---
 

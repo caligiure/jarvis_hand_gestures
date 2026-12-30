@@ -14,9 +14,12 @@ Vedi [SPEC.md](SPEC.md) per la specifica completa delle gesture e dei parametri.
   * `roi.rs`: Geometria affine ROI/rotazione (`1.65×`) e campionamento bilineare.
   * `landmark.rs`: Stage 2 MediaPipe Hand Landmark `full` (`224×224`, 21 landmark 2D canonici + proiezione sul frame, ~5 ms/frame su CPU).
 * `src/preview.rs` — Finestra Wayland opzionale (`--preview`) con feed webcam, area attiva, ROI tracciata e 21 landmark in tempo reale.
-* `src/gesture/` — Filtro **One Euro Filter** 2D sulla nocca base dell'indice (landmark `5`) + macchina a stati con isteresi, debounce, cooldown, deadzone scroll e hold-timer per pausa.
+* `src/gesture/` — Filtro **One Euro Filter** 2D sulla nocca base dell'indice (landmark `5`) + macchina a stati:
+  * **Mano aperta** → movimento cursore
+  * **Pugno chiuso** → click sinistro / drag
+  * **Pollice + indice aperti** (mantenuti ~`0.85 s`) → click destro (funzione speciale con hold delay)
 * `src/input.rs` — Dispositivo puntatore virtuale kernel (`/dev/uinput` via `evdev`) nativo per Wayland.
-* `src/hud.rs` — Overlay trasparente click-through Wayland (`zwlr_layer_shell_v1` + `tiny-skia`) con anello circolare progressivo in stile JARVIS.
+* `src/hud.rs` — Overlay trasparente click-through Wayland (`zwlr_layer_shell_v1` + `tiny-skia`) con anello circolare progressivo in stile JARVIS per le funzioni speciali.
 
 ---
 
@@ -55,9 +58,9 @@ cargo build --release
 ```
 
 3. **Opzioni utili di calibrazione:**
+   * `--preview` — apre la finestra live con webcam, area attiva, ROI, 21 landmark e barra di caricamento.
+   * `--special-hold-secs 0.85` — durata di mantenimento della posa speciale (es. pollice + indice per click destro).
    * `--manual-exposure 250` — fissa il tempo di esposizione per bloccare rigorosamente i 30 FPS in stanze molto buie.
-   * `--active-margin-x 0.20 --active-margin-y 0.20` — restringe l'area attiva della webcam (meno movimento del braccio).
-   * `--filter-min-cutoff 1.0 --filter-beta 6.0` — regola morbidezza vs reattività del One Euro Filter.
-   * `--scroll-deadzone 0.03 --scroll-sensitivity 2400` — regola deadzone e velocità dello scroll a 2 dita.
-   * `--pause-hold-secs 0.9` — durata della posa mano aperta per pausa/ripresa.
+   * `--active-margin-x 0.04 --active-margin-y 0.04` — regola i margini dell'area attiva della webcam.
+   * `--filter-min-cutoff 0.55 --filter-beta 2.0` — regola morbidezza vs reattività del One Euro Filter.
    * `--no-hud` — disattiva l'overlay Wayland.

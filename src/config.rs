@@ -66,28 +66,16 @@ pub struct Config {
     #[arg(long, default_value_t = 0.0015)]
     pub cursor_deadzone: f32,
 
-    /// Vertical deadzone (normalized screen fraction) before 2-finger scroll begins
-    #[arg(long, default_value_t = 0.020)]
-    pub scroll_deadzone: f32,
+    /// Hold duration (seconds) required to trigger a special-function pose (e.g. thumb+index right-click)
+    #[arg(long, default_value_t = 0.85)]
+    pub special_hold_secs: f32,
 
-    /// Scroll speed multiplier (hi-res wheel ticks per normalized vertical movement)
-    #[arg(long, default_value_t = 1800.0)]
-    pub scroll_sensitivity: f32,
-
-    /// Normalized thumb-to-middle fingertip distance threshold to trigger right-click pinch
-    #[arg(long, default_value_t = 0.28)]
-    pub pinch_threshold: f32,
-
-    /// Seconds to hold open palm to toggle pause/resume
-    #[arg(long, default_value_t = 0.9)]
-    pub pause_hold_secs: f32,
-
-    /// Consecutive frames required to confirm a gesture transition
+    /// Consecutive frames required to confirm a frequent gesture transition (open palm / fist)
     #[arg(long, default_value_t = 2)]
     pub debounce_frames: u32,
 
     /// Cooldown (ms) after emitting a right-click
-    #[arg(long, default_value_t = 450)]
+    #[arg(long, default_value_t = 500)]
     pub right_click_cooldown_ms: u64,
 
     /// Grace period (ms) before auto-releasing left button if hand tracking is lost during drag
